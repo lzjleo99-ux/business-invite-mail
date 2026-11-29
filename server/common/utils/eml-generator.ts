@@ -63,6 +63,23 @@ export function generateEml(
   return lines.join('\r\n');
 }
 
+/**
+ * 给邮件正文附加可见退订入口（Gmail/Yahoo bulk sender 规则：
+ * 正文必须有明显退订链接，List-Unsubscribe 头不能替代）。
+ * - 富文本正文（<!--html--> 前缀）：附加 HTML 链接，避免破坏排版
+ * - 纯文本正文：附加一行 plain-text 退订说明
+ * 幂等：正文已含该 URL 时不再重复附加。
+ */
+export function appendUnsubscribeFooter(body: string, url: string): string {
+  if (!url || body.includes(url)) return body;
+  if (isHtmlBody(body)) {
+    const footer = `<p style="margin:20px 0 0;font-size:12px;color:#64748b">If you no longer wish to receive these emails, <a href="${url}">unsubscribe here</a>.</p>`;
+    return `${body.trimEnd()}\n${footer}`;
+  }
+  const footer = `---\nIf you no longer wish to receive these emails, unsubscribe here: ${url}`;
+  return `${body.trimEnd()}\n\n${footer}`;
+}
+
 /** 去掉正文中的图片标记行（复制纯文本 / mailto 场景用；图注文字保留）。 */
 export function stripImageMarkerLines(body: string): string {
   return body

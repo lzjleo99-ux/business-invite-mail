@@ -3,6 +3,7 @@ import { makeUnsubscribeToken, buildUnsubscribeUrl } from '@server/modules/unsub
 import { SuppressionService } from '@server/modules/unsubscribe/suppression.service';
 import { classifySendError } from '@server/common/providers/smtp-presets';
 import { buildChatBody } from '@shared/model-catalog';
+import { appendUnsubscribeFooter } from '@server/common/utils/eml-generator';
 import {
   resolveCountryLanguage,
   secondaryCountryLanguages,
@@ -570,8 +571,14 @@ export class EmailGeneratorService {
     subject: string;
     accountId?: string;
   }> {
-    const { subject, body } = this.pickEmailVersion(company, lang);
+    const { subject, body: rawBody } = this.pickEmailVersion(company, lang);
     const to = (company.websiteContactEmail || company.email || '').trim();
+    // Gmail/Yahoo bulk sender 规则：正文也必须有明显退订入口（邮件头不能替代）。
+    // 生成带签名 token 的退订 URL，按正文形态附加退订行；下载 .eml 与实际发送一致。
+    const unsubUrl = to.includes('@')
+      ? buildUnsubscribeUrl(makeUnsubscribeToken(to))
+      : '';
+    const body = unsubUrl ? appendUnsubscribeFooter(rawBody, unsubUrl) : rawBody;
     const inlineImages = await this.collectInlineImages(body);
 
     // 多账号：指定了发信账号就用它的地址/显示名，否则回退全局配置
@@ -663,9 +670,7 @@ export class EmailGeneratorService {
       cc,
       bcc,
       // 每封按收件人生成不可伪造的退订 token（CAN-SPAM/GDPR + RFC 8058）
-      unsubscribeUrl: to.includes('@')
-        ? buildUnsubscribeUrl(makeUnsubscribeToken(to))
-        : undefined,
+      unsubscribeUrl: unsubUrl || undefined,
     });
     // envelope.from 用 SMTP 发件地址（服务器必须以该地址登录），回退到配置里的登录账号
     return {
