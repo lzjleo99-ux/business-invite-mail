@@ -1,3 +1,4 @@
+import { SuppressionService } from '@server/modules/unsubscribe/suppression.service';
 import { Injectable, Inject, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DRIZZLE_DATABASE, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
 import { eq, or, sql } from 'drizzle-orm';
@@ -35,6 +36,7 @@ export class EmailInboxService implements OnModuleInit, OnModuleDestroy {
     private readonly mail: MailService,
     private readonly history: EmailHistoryService,
     private readonly wecom: WeComNotifyService,
+    private readonly suppression: SuppressionService,
   ) {}
 
   onModuleInit(): void {
@@ -391,6 +393,23 @@ export class EmailInboxService implements OnModuleInit, OnModuleDestroy {
                     },
                   );
                 } else {
+                  // 硬退信自动进抑制名单：避免下次 Send all 又发给这个无效地址
+                  // （Postmaster 评分核心指标：硬退信率必须低）。
+                  // parseBounce 从正文提取真实失败收件人；仅抑制 5xx 永久退信，
+                  // 软退信（邮箱满/临时故障）不抑制，保留重试机会。
+                  try {
+                    const text = `${parsed.subject ?? ''}\n${parsed.text ?? ''}\n${typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]+>/g, ' ') : ''}`;
+                    const info = this.history.parseBounce(text, parsed.subject ?? '', fromAddr);
+                    const isHard = /\b5\.\d{1,3}\.\d{1,3}\b|550|554|user unknown|mailbox not found|does not exist/i.test(text);
+                    if (info.failedAddress && isHard) {
+                      await this.suppression.suppress(
+                        info.failedAddress, 'bounce', '', 'auto-hard-bounce',
+                      );
+                      this.logger.log(`硬退信自动抑制：${info.failedAddress}`);
+                    }
+                  } catch (err: unknown) {
+                    this.logger.warn(`硬退信抑制失败（不影响收信）：${err instanceof Error ? err.message : String(err)}`);
+                  }
                   this.logger.log(`收到退信通知（不计为回复）：${fromAddr} | ${parsed.subject ?? ''}`);
                 }
               }

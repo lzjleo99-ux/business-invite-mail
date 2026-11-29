@@ -4,6 +4,7 @@ import { SuppressionService } from '@server/modules/unsubscribe/suppression.serv
 import { classifySendError } from '@server/common/providers/smtp-presets';
 import { buildChatBody } from '@shared/model-catalog';
 import { appendUnsubscribeFooter } from '@server/common/utils/eml-generator';
+import { filterDeliverableEmails } from '@server/common/utils/email-validity';
 import {
   resolveCountryLanguage,
   secondaryCountryLanguages,
@@ -1186,10 +1187,25 @@ export class EmailGeneratorService {
         `退订名单查询失败（发送已中止）: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const allowed = eligible.filter((c) => {
+    const notSuppressed = eligible.filter((c) => {
       const addr = (c.websiteContactEmail || c.email || '').trim().toLowerCase();
       if (suppressSet.has(addr)) {
         summary.skippedAlreadySent += 1; // 归入跳过（不新增 summary 字段，兼容前端）
+        return false;
+      }
+      return true;
+    });
+    // 发信前域名有效性检查：无 MX/A 记录的域名直接跳过，不浪费一次 SMTP 往返，
+    // 更重要的是避免制造硬退信（Gmail/Yahoo 的 Postmaster 评分核心指标）。
+    // 域名级 DNS 结果缓存 6h，批量并发 8，1355 封也只多几秒。
+    const { valid: validAddrs } = await filterDeliverableEmails(
+      notSuppressed.map((c) => (c.websiteContactEmail || c.email || '').trim().toLowerCase()),
+    );
+    const validSet = new Set(validAddrs);
+    const allowed = notSuppressed.filter((c) => {
+      const addr = (c.websiteContactEmail || c.email || '').trim().toLowerCase();
+      if (!validSet.has(addr)) {
+        summary.skippedNoEmail += 1; // 无有效域名，归入"无邮箱"
         return false;
       }
       return true;
