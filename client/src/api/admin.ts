@@ -279,3 +279,23 @@ export async function listSmtpPresets(): Promise<SmtpProviderPreset[]> {
   const r = await axiosForBackend.get('/api/admin/smtp-presets');
   return r.data.items ?? [];
 }
+
+/** 发信域名健康检查（MX/SPF/DMARC/DKIM） */
+export interface DomainCheckItem {
+  key: string;
+  label: string;
+  status: 'ok' | 'warn' | 'fail' | 'unknown';
+  found: string | null;
+  message: string;
+}
+export interface DomainHealthReport {
+  domain: string;
+  checkedAt: string;
+  items: DomainCheckItem[];
+  overall: 'ok' | 'warn' | 'fail';
+}
+export async function checkDeliverability(emailOrDomain: string): Promise<DomainHealthReport> {
+  const key = emailOrDomain.includes('@') ? 'email' : 'domain';
+  const r = await axiosForBackend.get('/api/admin/deliverability-check', { params: { [key]: emailOrDomain } });
+  return r.data;
+}

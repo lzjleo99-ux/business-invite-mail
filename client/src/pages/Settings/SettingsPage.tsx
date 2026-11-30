@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import {
+  Activity,
   Bell,
   Bot,
   Copy,
@@ -119,6 +120,22 @@ const SettingsPage = () => {
     queryFn: adminApi.listSuppressedEmails,
     enabled: isAdmin,
   });
+  // 发信域名健康检查
+  const [healthDomain, setHealthDomain] = useState('');
+  const [healthReport, setHealthReport] = useState<adminApi.DomainHealthReport | null>(null);
+  const [healthBusy, setHealthBusy] = useState(false);
+  const runHealthCheck = useCallback(async (): Promise<void> => {
+    const value = healthDomain.trim() || accounts.find((a) => a.isDefault)?.email || '';
+    if (!value) { toast.error(t('请先填写邮箱或域名')); return; }
+    setHealthBusy(true);
+    try {
+      const report = await adminApi.checkDeliverability(value);
+      setHealthReport(report);
+    } catch (err: unknown) {
+      toast.error(t('检查失败'), { description: err instanceof Error ? err.message : String(err) });
+    } finally { setHealthBusy(false); }
+  }, [healthDomain, accounts, t]);
+
   // 发信服务商预设（即插即用：选一个自动填好 SMTP host/port）
   const presetsQuery = useQuery({
     queryKey: ['smtp-presets'],
@@ -1795,6 +1812,62 @@ const SettingsPage = () => {
                     {t('发送测试邮件')}
                   </Button>
                 </div>
+              </div>
+
+              {/* 发信域名健康检查：MX / SPF / DMARC / DKIM */}
+              <div className="mt-4 rounded-md border border-slate-200 p-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-semibold text-slate-800">{t('发信域名健康检查')}</p>
+                  {healthReport && (
+                    <span className={`rounded px-2 py-0.5 text-xs font-medium ${
+                      healthReport.overall === 'ok' ? 'bg-green-50 text-green-700'
+                      : healthReport.overall === 'warn' ? 'bg-amber-50 text-amber-700'
+                      : 'bg-red-50 text-red-700'
+                    }`}>
+                      {healthReport.overall === 'ok' ? t('全部通过')
+                        : healthReport.overall === 'warn' ? t('有注意事项') : t('存在问题')}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {t('检查 MX / SPF / DMARC / DKIM 是否齐全，Gmail、Yahoo、Outlook 对批量发信都有这些要求。')}
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    type="text"
+                    className="h-8 flex-1 rounded-md border border-slate-200 px-2 text-sm"
+                    placeholder={t('邮箱或域名，如 marketing@biopoly.rs')}
+                    value={healthDomain}
+                    onChange={(e) => setHealthDomain(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void runHealthCheck(); }}
+                  />
+                  <Button size="sm" variant="outline" disabled={healthBusy}
+                    onClick={() => void runHealthCheck()}>
+                    {healthBusy ? <Loader2 size={14} className="animate-spin" /> : <Activity size={14} />}
+                    {t('开始检查')}
+                  </Button>
+                </div>
+                {healthReport && (
+                  <div className="mt-3 space-y-2">
+                    {healthReport.items.map((item) => (
+                      <div key={item.key} className="rounded border border-slate-100 bg-slate-50/50 p-2">
+                        <div className="flex items-center gap-2">
+                          <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                            item.status === 'ok' ? 'bg-green-500'
+                            : item.status === 'warn' ? 'bg-amber-500'
+                            : item.status === 'fail' ? 'bg-red-500' : 'bg-slate-400'
+                          }`} />
+                          <span className="text-xs font-medium text-slate-700">{item.label}</span>
+                          {item.found && <span className="truncate text-[10px] text-slate-400">({item.found.slice(0, 45)})</span>}
+                        </div>
+                        <p className="mt-1 pl-4 text-[11px] leading-relaxed text-slate-600">{item.message}</p>
+                      </div>
+                    ))}
+                    <p className="text-[10px] text-slate-400">
+                      {t('检查时间')}: {new Date(healthReport.checkedAt).toLocaleString('zh-CN')}
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* 全局的「发信服务 / 收件服务」两块（连同它们的保存/测试邮件按钮）

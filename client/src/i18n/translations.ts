@@ -20,6 +20,14 @@ export const enMessages: Record<string, string> = {
   '第 {page} / {totalPages} 页': 'Page {page} of {totalPages}',
 
   // ---- antd table locale ----
+  '发信域名健康检查': 'Sending domain health check',
+  '检查 MX / SPF / DMARC / DKIM 是否齐全，Gmail、Yahoo、Outlook 对批量发信都有这些要求。': 'Check MX / SPF / DMARC / DKIM - required by Gmail, Yahoo and Outlook for bulk sending.',
+  '邮箱或域名，如 marketing@biopoly.rs': 'Email or domain, e.g. marketing@biopoly.rs',
+  '开始检查': 'Run check',
+  '全部通过': 'All good',
+  '有注意事项': 'Needs attention',
+  '存在问题': 'Issues found',
+  '请先填写邮箱或域名': 'Enter an email or domain first',
   '选择服务商后自动填好 SMTP 服务器和端口': 'Select a provider to auto-fill SMTP host and port',
   '凭证说明': 'Credential',
   '冷邮件提示': 'Cold email policy',

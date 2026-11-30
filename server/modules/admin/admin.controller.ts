@@ -1,3 +1,4 @@
+import { checkDomainHealth } from '@server/common/utils/deliverability';
 import { SMTP_PROVIDER_PRESETS } from '@server/common/providers/smtp-presets';
 import type { UserRole } from '@shared/api.interface';
 import {
@@ -164,6 +165,21 @@ export class AdminController {
   async setInboxPoll(@Body() dto: { accountId: string; enabled: boolean }): Promise<{ ok: true }> {
     await this.mailService.adminSetInboxPoll(dto.accountId, dto.enabled);
     return { ok: true };
+  }
+
+  /** 发信域名健康检查（DNS: MX/SPF/DMARC/DKIM），可指定邮箱或域名 */
+  @UseGuards(JwtAuthGuard)
+  @Get('deliverability-check')
+  async deliverabilityCheck(
+    @Query('email') email?: string,
+    @Query('domain') domain?: string,
+  ): Promise<unknown> {
+    const raw = (email || domain || '').trim();
+    const d = raw.includes('@') ? raw.split('@').pop() ?? '' : raw;
+    if (!/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(d)) {
+      throw new BadRequestException('请提供有效邮箱或域名');
+    }
+    return checkDomainHealth(d);
   }
 
   /** 发信服务商 SMTP 预设（静态数据，供设置页"快速添加"用） */
