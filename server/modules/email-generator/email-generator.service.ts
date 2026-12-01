@@ -1981,9 +1981,9 @@ Return ONLY a JSON object with these exact keys:
       ],
       temperature: config.temperature ?? 0.9,
       jsonMode: true,
-      // 上限 6000：正常双语邮件实测 1800-3600 tokens，不影响；
-      // 仅拦截模型异常陷入超长输出。不能设 1500 之类的小值——会截断 JSON。
-      maxTokens: 6000,
+      // 不设 max_tokens：TPK/GLM-5.2 是推理模型，思考过程也计入输出 tokens，
+      // 固定 6000 会被 reasoning 吃光 → content 为 null → "模型返回内容为空"。
+      // 实测不设限制（用服务端默认）时正常返回完整 JSON。
     });
 
     // 耗时日志：区分"准备阶段（取图/取上下文）"与"模型推理"的耗时
