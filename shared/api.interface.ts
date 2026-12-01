@@ -409,7 +409,7 @@ export interface ModelBalanceResponse {
 /** 服务端批量任务进度（浏览器只触发和轮询，执行在服务器） */
 export interface ServerBatchProgress {
   key: string;
-  kind: 'analyze' | 'generate';
+  kind: 'analyze' | 'generate' | 'send';
   total: number;
   done: number;
   failed: number;
@@ -417,6 +417,10 @@ export interface ServerBatchProgress {
   processedIds?: string[];
   /** 已失败的公司 id */
   failedIds?: string[];
+  /** 失败原因（companyId → 错误信息），用于向用户展示真实失败原因 */
+  failedReasons?: Record<string, string>;
+  /** 正在处理中、尚未完成的 company id */
+  activeIds?: string[];
   /** 自动重试轮次（0=首次，1=重试中） */
   retryRound?: number;
   startedAt: string;

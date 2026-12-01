@@ -20,6 +20,7 @@ export const enMessages: Record<string, string> = {
   '第 {page} / {totalPages} 页': 'Page {page} of {totalPages}',
 
   // ---- antd table locale ----
+  '首个失败原因': 'First failure reason',
   '发信域名健康检查': 'Sending domain health check',
   '检查 MX / SPF / DMARC / DKIM 是否齐全，Gmail、Yahoo、Outlook 对批量发信都有这些要求。': 'Check MX / SPF / DMARC / DKIM - required by Gmail, Yahoo and Outlook for bulk sending.',
   '邮箱或域名，如 marketing@biopoly.rs': 'Email or domain, e.g. marketing@biopoly.rs',

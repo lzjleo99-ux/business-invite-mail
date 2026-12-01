@@ -516,7 +516,7 @@ const WorkbenchTab: React.FC<WorkbenchTabProps> = ({
   ];
   // ---- 服务端批量（断网保护）：分析/生成在服务器后台执行，前端只触发和轮询 ----
   const [serverBatch, setServerBatch] = useState<{
-    kind: 'analyze' | 'generate';
+    kind: 'analyze' | 'generate' | 'send';
     projectId: string;
     total: number;
   } | null>(null);
@@ -551,7 +551,7 @@ const WorkbenchTab: React.FC<WorkbenchTabProps> = ({
     finishedAt: string | null;
     retryRound?: number;
   } | null>(null);
-  const serverBatchRef = useRef<{ kind: 'analyze' | 'generate'; projectId: string; total: number } | null>(null);
+  const serverBatchRef = useRef<{ kind: 'analyze' | 'generate' | 'send'; projectId: string; total: number } | null>(null);
 
   // 停滞自愈：服务端 promise 可能因容器重启丢失，finishedAt 永远不来。
   // 若进度达到 100% 且长时间（2 分钟）无变化，前端主动判定结束。
@@ -637,9 +637,18 @@ const WorkbenchTab: React.FC<WorkbenchTabProps> = ({
               ? cur.failedIds.length
               : cur.failed;
           if (badCount > 0) {
+            // 显示第一条真实失败原因——否则用户只看到"0 成功 6 失败"，
+            // 完全不知道是 API Key / 额度 / 网络 / 内容 哪种问题。
+            const reasons = cur.failedReasons ?? {};
+            const firstReason = Object.values(reasons).find((r) => typeof r === 'string' && r.trim());
             toast.warning(
               t('后台批量完成：成功 {s} 条，失败 {f} 条', { s: okCount, f: badCount }),
-              { duration: 12000 },
+              {
+                duration: 15000,
+                description: firstReason
+                  ? t('首个失败原因') + '：' + String(firstReason).slice(0, 220)
+                  : undefined,
+              },
             );
           } else if (okCount > 0) {
             toast.success(t('后台批量完成：{s} 条全部成功', { s: okCount }));
