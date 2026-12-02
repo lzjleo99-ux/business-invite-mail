@@ -1547,7 +1547,8 @@ export class EmailGeneratorService {
     // 总并发 = 10，比原"每批 5 条、批间串行"快约 5 倍；不能整除时
     // 多出来的任务按序号轮流塞进各组（各组数量差不超过 1）。
     // 中转若限流返回 429，ai-chat 的暂时性重试会每 3 秒自动退避。
-    const GROUP_COUNT = 6; // 实测 10 并发会把中转压垮（连接直接被断开 → Network Error）；6 是稳定值
+    const GROUP_COUNT = 2; // 2026-12-02：6 并发仍会把中转压垮（6 个 worker 同时 3s 重试形成惊群，
+    // 5 分钟内打出数百请求 → 2 成功 6 失败）。降到 2 并发，配合 ai-chat 的抖动退避。
     // 重新触发时清除旧的停止标记
     if (batchKey) clearServerBatchCancel(batchKey);
     const groups: string[][] = Array.from(

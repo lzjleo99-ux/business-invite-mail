@@ -147,7 +147,10 @@ export async function postChatCompletions(
             `[${opts.label ?? 'ai-chat'}] 模型暂时不可用（HTTP ${status ?? err?.code ?? 'network'}），`
             + `${RETRY_INTERVAL_MS / 1000} 秒后重试（已等 ${Math.round(waited / 1000)}s / 上限 300s）`,
           );
-          await sleep(RETRY_INTERVAL_MS);
+          // 抖动：多个并发 worker 若都在固定 3s 重试会形成惊群（同时打爆中转）。
+          // 加 0~2s 随机延迟打散，指数退避到 12s 上限，让过载服务有恢复窗口。
+          const backoff = Math.min(RETRY_INTERVAL_MS * 2 ** Math.min(attempt, 2), 12_000);
+          await sleep(backoff + Math.floor(Math.random() * 2000));
           continue;
         }
         throw new Error(
