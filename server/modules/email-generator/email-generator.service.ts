@@ -34,7 +34,7 @@ import { ensureOwnSenderRow } from '@server/modules/sender-config/sender-config.
 import { SenderProfilesService } from '@server/modules/sender-profiles/sender-profiles.service';
 import { runIdempotentMigration } from '@server/common/utils/ddl-runner';
 import { postChatCompletions } from '@server/common/utils/ai-chat';
-import { startServerBatch, tickServerBatch, finishServerBatch, getServerBatches, type ServerBatchProgress , beginServerBatchItem, getProcessedIds, claimResume, releaseResume, getFailedIds, isServerBatchCancelled, clearServerBatchCancel, cancelServerBatch, findServerBatchKey, getRetryableFailedIds, prepareRetry, getRetryRound} from '@server/common/utils/server-batch';
+import { startServerBatch, tickServerBatch, finishServerBatch, getServerBatches, type ServerBatchProgress , beginServerBatchItem, getProcessedIds, claimResume, releaseResume, getFailedIds, isServerBatchCancelled, clearServerBatchCancel, cancelServerBatch, findServerBatchKey, getRetryableFailedIds, getRetryRound} from '@server/common/utils/server-batch';
 import {
   companyContacts,
   emailAttachmentsTable,
@@ -1543,86 +1543,73 @@ export class EmailGeneratorService {
   }
 
   private async processBatch(ids: string[], userId: string, batchKey?: string): Promise<void> {
-    // 分 10 组并行：每组串行处理自己那份，组与组之间完全同时跑。
-    // 总并发 = 10，比原"每批 5 条、批间串行"快约 5 倍；不能整除时
-    // 多出来的任务按序号轮流塞进各组（各组数量差不超过 1）。
-    // 中转若限流返回 429，ai-chat 的暂时性重试会每 3 秒自动退避。
-    const GROUP_COUNT = 2; // 2026-12-02：6 并发仍会把中转压垮（6 个 worker 同时 3s 重试形成惊群，
-    // 5 分钟内打出数百请求 → 2 成功 6 失败）。降到 2 并发，配合 ai-chat 的抖动退避。
+    // 2026-12-02：严格串行——一次只发一个 AI 请求，成功（或重试耗尽）才处理下一家。
+    // 之前 6/2 并发都会把中转压垮（惊群：多 worker 同时重试 → 连接被 reset，
+    // 3 成功 13 失败）。串行 + 单家内重试是唯一稳定的方式；用户明确要求"成功后
+    // 再开始下一个"，不设并发、不设固定时间间隔。
     // 重新触发时清除旧的停止标记
     if (batchKey) clearServerBatchCancel(batchKey);
-    const groups: string[][] = Array.from(
-      { length: Math.min(GROUP_COUNT, Math.max(ids.length, 1)) },
-      () => [],
-    );
-    ids.forEach((id: string, idx: number) => groups[idx % groups.length].push(id));
 
-    // 熔断：模型服务整体不可用时（每家都要等 5 分钟重试才失败），
-    // 继续跑只是白烧 token——连续 N 家因"服务不可用"失败就整批停。
-    const SERVICE_DOWN = /持续不可用|ECONNRESET|ETIMEDOUT|timeout/i;
-    const BREAK_THRESHOLD = 5;
-    let serviceDownStreak = 0;
+    // 永久失败（key/额度/模型错误）重试无意义，直接跳过；暂时性失败才重试。
+    const PERMANENT = /余额不足|额度|API Key|无效|模型名称|HTTP 401|HTTP 402|HTTP 403|HTTP 404/;
+    const MAX_RETRIES = 3; // 单家最多重试 3 次（每次间隔递增，避免打死中转）
     let tripped = false;
 
-    const runGroup = async (group: string[]): Promise<void> => {
-      for (const id of group) {
-        if (tripped) return;
-        // 用户点了「停止」：立即退出这一组（其余组同样会退出）
-        if (batchKey && isServerBatchCancelled(batchKey)) {
-          this.logger.warn(`批量 ${batchKey} 已被用户停止，剩余任务不再执行`);
-          return;
-        }
-        if (batchKey && getProcessedIds(batchKey).has(id)) return; // 断点续跑：这条已完成
-        if (batchKey) beginServerBatchItem(batchKey, id);
-        await this.generateEmail(id, userId)
-          .then(() => {
-            serviceDownStreak = 0;
-            if (batchKey) tickServerBatch(batchKey, true, id);
-          })
-          .catch((err: unknown) => {
-            const msg = err instanceof Error ? err.message : String(err);
-            if (batchKey) tickServerBatch(batchKey, false, id, msg);
-            this.logger.error(
-              `生成邮件失败 ${id}`,
-              err instanceof Error ? err.stack : String(err),
-            );
-            if (SERVICE_DOWN.test(msg)) {
-              serviceDownStreak += 1;
-              if (serviceDownStreak >= BREAK_THRESHOLD) {
-                tripped = true;
-                if (batchKey) finishServerBatch(batchKey); // 熔断即标记完成：避免界面永远转圈
-                this.logger.error(
-                  `模型服务连续 ${serviceDownStreak} 次不可用，已熔断停止本批（避免继续烧 token）。`
-                  + `进度已保存，重新触发会从断点继续。`,
-                );
-              }
-            } else {
-              serviceDownStreak = 0;
-            }
-          });
+    for (const id of ids) {
+      if (tripped) break;
+      // 用户点了「停止」：立即退出
+      if (batchKey && isServerBatchCancelled(batchKey)) {
+        this.logger.warn(`批量 ${batchKey} 已被用户停止，剩余任务不再执行`);
+        break;
       }
-    };
+      if (batchKey && getProcessedIds(batchKey).has(id)) continue; // 断点续跑：已完成
 
-    await Promise.all(groups.map((group) => runGroup(group)));
+      let lastErr: unknown = null;
+      let ok = false;
+      for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+        if (batchKey && isServerBatchCancelled(batchKey)) break;
+        if (attempt > 0) {
+          // 重试前等待（递增 + 抖动），让中转有恢复窗口；不设固定统一时间
+          const wait = 2000 * attempt + Math.floor(Math.random() * 1500);
+          await new Promise<void>((r) => setTimeout(r, wait));
+        }
+        try {
+          if (attempt === 0 && batchKey) beginServerBatchItem(batchKey, id);
+          await this.generateEmail(id, userId);
+          ok = true;
+          lastErr = null;
+          break; // 成功 → 才进入下一家
+        } catch (err: unknown) {
+          lastErr = err;
+          const msg = err instanceof Error ? err.message : String(err);
+          // 永久错误立即停止重试这一家
+          if (PERMANENT.test(msg)) break;
+          // 最后一次重试也失败 → 记失败，继续下一家（不让整批卡死）
+          if (attempt === MAX_RETRIES) {
+            this.logger.error(`生成邮件失败 ${id}（重试 ${MAX_RETRIES} 次后）`, msg);
+          } else {
+            this.logger.warn(`生成邮件失败 ${id}（第 ${attempt + 1}/${MAX_RETRIES} 次重试）：${msg.split('\n')[0]}`);
+          }
+        }
+      }
 
-    // 自动重试：仅临时失败（网络/解析/内容为空），最多 1 轮，延迟 30 秒等模型恢复。
-    // 永久失败（额度/key/模型不存在）不重试——重试只是白烧钱。
-    if (batchKey && !tripped) {
-      const retryable = getRetryableFailedIds(batchKey);
-      if (retryable.length > 0 && getRetryRound(batchKey) < 1) {
-        this.logger.warn(
-          `批量 ${batchKey} 有 ${retryable.length} 条临时失败，30 秒后自动重试（第 1 轮）`,
-        );
-        void (async () => {
-          await new Promise<void>((r) => setTimeout(r, 30_000));
-          // 重新检查：批次可能已被用户停止
-          if (isServerBatchCancelled(batchKey)) return;
-          prepareRetry(batchKey, retryable);
-          await this.processBatch(retryable, userId, batchKey);
-          finishServerBatch(batchKey);
-        })();
+      if (ok) {
+        if (batchKey) tickServerBatch(batchKey, true, id);
+      } else {
+        const msg = lastErr instanceof Error ? lastErr.message : String(lastErr ?? '未知错误');
+        if (batchKey) tickServerBatch(batchKey, false, id, msg);
+        // 永久错误（key/额度）继续下一家也没意义——整批熔断
+        if (PERMANENT.test(msg)) {
+          tripped = true;
+          if (batchKey) finishServerBatch(batchKey);
+          this.logger.error(`遇到永久错误，整批停止：${msg}`);
+        }
       }
     }
+
+    // 逐家串行 + 单家最多 3 次重试已在新逻辑里完成。
+    // 不再做整批自动重试：那会 void 异步递归调用 processBatch，与串行语义冲突，
+    // 且重置计数让 UI 闪烁。仍失败的公司在报告里列出，用户可单独重试。
   }
 
   private async getCompanyById(id: string): Promise<typeof restaurants.$inferSelect | null> {
