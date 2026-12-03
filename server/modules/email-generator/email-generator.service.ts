@@ -1981,7 +1981,9 @@ Return ONLY a JSON object with these exact keys:
         { role: 'user', content: userPrompt },
       ],
       temperature: config.temperature ?? 0.9,
-      jsonMode: true,
+      // 不用 response_format:json_object：TPK/GLM-5.2 中转收到该参数会挂起不返回
+      // （model-config/test 不带它能 3s 成功，邮件生成带它就 120s+ 超时）。
+      // 下方已有 sanitizeJsonString + 围栏/尾逗号清洗，不依赖强制 JSON 模式。
       // 不设 max_tokens：TPK/GLM-5.2 是推理模型，思考过程也计入输出 tokens，
       // 固定 6000 会被 reasoning 吃光 → content 为 null → "模型返回内容为空"。
       // 实测不设限制（用服务端默认）时正常返回完整 JSON。
@@ -2179,7 +2181,7 @@ Return ONLY a JSON object with these exact keys:
         { role: 'user', content: userPrompt },
       ],
       temperature: config.temperature,
-      jsonMode: true,
+      // 同上：不用 response_format:json_object，避免中转挂起
     });
 
     const response = await this.callModelWithRetry(config, body);
