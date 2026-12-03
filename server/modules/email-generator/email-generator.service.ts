@@ -1976,9 +1976,10 @@ Return ONLY a JSON object with these exact keys:
     // 推理模型会自动忽略 temperature）
     const body = buildChatBody({
       model: config.modelName,
+      // 合并 system+user 为单条 user：TPK 中转对长 system role + user 的双消息
+      // 组合会挂起（同样内容用单条 user 时 9-12s 返回；双消息 120s+ 超时）。
       messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
+        { role: 'user', content: `${systemPrompt}\n\n---\n\n${userPrompt}` },
       ],
       temperature: config.temperature ?? 0.9,
       // 不用 response_format:json_object：TPK/GLM-5.2 中转收到该参数会挂起不返回
