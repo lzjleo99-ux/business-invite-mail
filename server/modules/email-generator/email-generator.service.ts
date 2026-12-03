@@ -90,7 +90,7 @@ export class EmailGeneratorService {
    */
   // 60s：正常 AI 邮件生成 10-40s，60s 足够；卡住时快速超时让串行批次继续走，
   // 不让一家拖垮整批（之前 180s×3 次重试 = 一家最坏卡 12 分钟）
-  private readonly MODEL_TIMEOUT_MS = 120000;
+  private readonly MODEL_TIMEOUT_MS = 60000;
   /**
    * 僵尸状态回收：generating / analyzing 是「进行中」标记，正常请求结束一定会落到
    * generated/analyzed/failed。但进程被重启（部署）、容器被杀、OOM 或前端刷新导致
