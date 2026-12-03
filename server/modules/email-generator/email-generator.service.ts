@@ -88,7 +88,9 @@ export class EmailGeneratorService {
    * 10 分钟则让异常请求长期占住并发槽。内层 postChatCompletions 已负责
    * 503/429 的 3 秒退避重试（总上限 5 分钟），这里只管单次请求。
    */
-  private readonly MODEL_TIMEOUT_MS = 180000;
+  // 60s：正常 AI 邮件生成 10-40s，60s 足够；卡住时快速超时让串行批次继续走，
+  // 不让一家拖垮整批（之前 180s×3 次重试 = 一家最坏卡 12 分钟）
+  private readonly MODEL_TIMEOUT_MS = 60000;
   /**
    * 僵尸状态回收：generating / analyzing 是「进行中」标记，正常请求结束一定会落到
    * generated/analyzed/failed。但进程被重启（部署）、容器被杀、OOM 或前端刷新导致
@@ -97,7 +99,7 @@ export class EmailGeneratorService {
    * 也不能手动重试，等于这家公司从此再也生成不出邮件（前端还会一直显示"生成中 0/3"）。
    * 所以读取时顺带把超过该时长的僵尸行复位回可重试状态。
    */
-  private readonly ZOMBIE_TIMEOUT_MS = 30 * 60 * 1000;
+  private readonly ZOMBIE_TIMEOUT_MS = 5 * 60 * 1000;
 
   constructor(
     @Inject(DRIZZLE_DATABASE) private readonly db: PostgresJsDatabase,
@@ -108,6 +110,16 @@ export class EmailGeneratorService {
     private readonly senderProfiles: SenderProfilesService,
     private readonly suppression: SuppressionService,
   ) {}
+
+  /**
+   * 容器启动时复位所有卡住的 generating 行。
+   * 部署/重启/崩溃会让正在生成的 AI 请求消失，留下永久 generating 的公司——
+   * 这些公司既不会自动完成，也不会被「一键生成」选中，等于卡死。
+   */
+  async onModuleInit(): Promise<void> {
+    const fixed = await this.recoverZombieGenerating();
+    if (fixed > 0) this.logger.warn(`启动时复位 ${fixed} 条卡住的 generating 公司`);
+  }
 
   /**
    * 把僵尸 generating / analyzing 行复位。
@@ -1552,7 +1564,8 @@ export class EmailGeneratorService {
 
     // 永久失败（key/额度/模型错误）重试无意义，直接跳过；暂时性失败才重试。
     const PERMANENT = /余额不足|额度|API Key|无效|模型名称|HTTP 401|HTTP 402|HTTP 403|HTTP 404/;
-    const MAX_RETRIES = 3; // 单家最多重试 3 次（每次间隔递增，避免打死中转）
+    const MAX_RETRIES = 1; // 单家最多重试 1 次：中转不稳时重试 3 次只会把整批拖到几小时，
+    // 失败的公司留给僵尸回收/用户单独重试，不让一家拖垮 14 家
     let tripped = false;
 
     for (const id of ids) {
