@@ -2315,7 +2315,11 @@ Return ONLY a JSON object with these exact keys:
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.apiKey}`,
       },
-      { timeout: this.MODEL_TIMEOUT_MS, label: 'email-generator', retryTransient: true },
+      // 不在这里做 5 分钟重试：中转偶发 ECONNRESET 时会把一次网络抖动
+      // 演变成整批卡死（generateError="持续不可用超过5分钟"）。
+      // 诊断证实同一 key/模型用 retryTransient:false 时 9-12s 就成功。
+      // 重试交给外层串行批次的单家重试（1 次），失败快速跳过。
+      { timeout: this.MODEL_TIMEOUT_MS, label: 'email-generator', retryTransient: false },
     );
   }
   private buildCompanyInfo(
