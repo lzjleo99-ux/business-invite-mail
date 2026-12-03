@@ -156,14 +156,15 @@ export class ModelConfigService {
   }
 
   /** 诊断：按指定长度构造 prompt 调模型，返回耗时/状态（用调用者自己的 key） */
-  async debugPromptLength(userId: string, chars: number, jsonMode: boolean): Promise<unknown> {
+  async debugPromptLength(userId: string, chars: number, jsonMode: boolean, messages?: Array<{role: string; content: string}>, temperature?: number): Promise<unknown> {
     const row = await this.getUserRow(userId);
     const started = Date.now();
     const body: Record<string, unknown> = {
       model: row.modelName,
       messages: [{ role: 'user', content: 'x'.repeat(Math.max(1, Math.min(chars, 20000))) }],
-      temperature: 0.7,
+      temperature: temperature ?? 0.7,
     };
+    if (messages) body.messages = messages;
     if (jsonMode) body.response_format = { type: 'json_object' };
     try {
       const res = await postChatCompletions(
