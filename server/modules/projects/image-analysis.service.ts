@@ -315,7 +315,10 @@ export class ImageAnalysisService {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.apiKey}`,
       },
-      { timeout: 120000, label: 'image-analysis', retryTransient: true },
+      // 图片描述是"锦上添花"，不是邮件生成的必经步骤。之前 120s 超时 + 5 分钟
+      // 重试会让一张卡住的图片把整个串行生成队列拖死（用户看到"生成一家就不动了"）。
+      // 现在 25s 超时、不重试，失败就跳过图片继续生成邮件（缓存里没有就下次再补）。
+      { timeout: 25000, label: 'image-analysis', retryTransient: false },
     ).catch((err: unknown) => {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (status && status >= 400 && status < 500) {
