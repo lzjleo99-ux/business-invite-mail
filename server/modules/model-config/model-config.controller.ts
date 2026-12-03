@@ -1,3 +1,4 @@
+import { AdminGuard } from '@server/common/guards/admin.guard';
 import { Controller, Get, Patch, Post, Body, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard, type JwtPayload } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -93,6 +94,16 @@ export class ModelConfigController {
     @Body() dto: UpdateModelConfigDto,
   ): Promise<ModelConfig> {
     return this.modelConfigService.updateConfig(user.userId, dto);
+  }
+
+  /** 诊断：用真实配置发一段指定长度的 prompt，测中转在不同长度下的响应 */
+  @Post('debug-length')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  async debugLength(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: { chars?: number; jsonMode?: boolean },
+  ): Promise<unknown> {
+    return this.modelConfigService.debugPromptLength(user.userId, dto.chars ?? 100, dto.jsonMode ?? false);
   }
 
   @Post('test')

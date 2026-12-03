@@ -155,6 +155,31 @@ export class ModelConfigService {
     return this.toResponse(updated[0]);
   }
 
+  /** 诊断：按指定长度构造 prompt 调模型，返回耗时/状态（用调用者自己的 key） */
+  async debugPromptLength(userId: string, chars: number, jsonMode: boolean): Promise<unknown> {
+    const row = await this.getUserRow(userId);
+    const started = Date.now();
+    const body: Record<string, unknown> = {
+      model: row.modelName,
+      messages: [{ role: 'user', content: 'x'.repeat(Math.max(1, Math.min(chars, 20000))) }],
+      temperature: 0.7,
+    };
+    if (jsonMode) body.response_format = { type: 'json_object' };
+    try {
+      const res = await postChatCompletions(
+        `${row.apiBaseUrl.replace(/\/+$/, '')}/chat/completions`,
+        body,
+        { 'Content-Type': 'application/json', Authorization: `Bearer ${row.apiKey}` },
+        { timeout: 30000, label: 'debug-length', retryTransient: false },
+      );
+      return { ok: true, chars, jsonMode, ms: Date.now() - started,
+               contentLen: String(res.data?.choices?.[0]?.message?.content ?? '').length };
+    } catch (err: unknown) {
+      return { ok: false, chars, jsonMode, ms: Date.now() - started,
+               error: err instanceof Error ? err.message.slice(0, 200) : String(err) };
+    }
+  }
+
   async testConnection(
     userId: string,
     dto: TestConnectionRequest = {},
