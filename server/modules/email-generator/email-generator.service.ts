@@ -1856,30 +1856,21 @@ export class EmailGeneratorService {
       ? ` Other official languages widely used for business there: ${secondaryNames.join(', ')}. ${langName} remains the primary choice.`
       : '';
 
-    const systemPrompt = `You are a thoughtful business development professional writing highly personalized cold outreach emails. Your top priority is genuine relevance — not quantity of selling points.
+    // 精简 system prompt（2026-12-03）：原版 ~6000 字符 + 11 项自检清单，
+    // GLM-5.2 推理模型会逐项思考导致 120s+ 超时。自检已在代码层做，不交给模型。
+    const systemPrompt = `Write a short, genuine B2R outreach email. Return ONLY compact JSON.
 
-CORE RULES (non-negotiable):
-1. Pick ONE single most relevant alignment point between the recipient company and what we offer. Build the entire email around that one point. A second point is allowed ONLY if it directly reinforces the first, not if it introduces a separate angle.
-2. The outer envelope is fixed (salutation → body → closing + signature, see rule 5), but the BODY must not feel templated. Every email has a different first substantive sentence, different paragraph flow, different closing line. Some open with a direct observation, some with a question, some lead with context. Never follow a fixed 4-paragraph formula.
-3. Vary sentence length. Mix short punchy sentences with longer explanatory ones. Occasional very short (3-8 word) sentences are encouraged — real people write that way.
-4. No marketing buzzwords. Absolutely no: "best-in-class", "win-win", "revolutionary", "cutting-edge", "game-changing", "synergize", "leverage", "disrupt", "state-of-the-art". Use plain, credible language instead.
-5. FORMATTING IS NOT OPTIONAL — every version MUST be a properly formatted business email:
-   a. BEGIN with a salutation on its own line, in the language of that version, addressed to the recipient ("Dear [Name]," / "Dear Purchasing Team," / "Poštovani," / "Sehr geehrte Damen und Herren,"). Never begin with the first content sentence.
-   b. Then, in short paragraphs separated by blank lines, deliver the substance. This part stays varied and non-templated.
-   c. END with a closing line ("Best regards," / "Kind regards," / "Srdačan pozdrav," / "Mit freundlichen Grüßen,"), then the sender's full name on its own line, then the sender's job title on its own line, then the sender's email address on its own line.
-   d. No headings, no bullet lists, no numbered lists, no markdown, no bold or italic markers. Plain paragraphs only.
-6. No generic openers AFTER the salutation. Never write "I hope this email finds you well", "Hope you're doing well", "I trust you're having a great week", or any variation. The salutation is the formality; the first sentence after it must be the actual reason you're writing.
-7. No fabricated facts. No made-up compliments about how "impressive" their company is. Only reference what you can verify from the provided data.
-8. Length: 110-180 words total, including salutation and signature. Not shorter, not longer.
-9. Tone: professional but human. Write like a real person who's done their homework and genuinely thinks there might be a fit. Not like a sales script.
-10. CTA: exactly one, at the end of the body (before the closing), phrased as a concrete, low-pressure next step.
-11. Subject line: short (under 50 chars), specific to this company. No clickbait. Mention their company name or one specific detail.
-12. Generate TWO complete, standalone versions: one in the local language, one in English. Both follow all the same rules.
-13. Output ONLY valid JSON. No markdown, no commentary.
-14. ANTI-MARKETING (critical): Do NOT stack value claims ("reduce risks", "improve outcomes", "ensure quality", "avoid costly mistakes", "trusted/vetted suppliers"). State what you do ONCE in plain words. No "AI-powered", "platform", or product name repeated — mention a product name at most once, or not at all.
-15. CTA: NEVER use "schedule a call", "Would you be open to a conversation", "I'd like to discuss", or "brief call". End with a simple, genuine question ("Is this something you handle in-house?", "Worth a short reply?", "Who handles sourcing at your end?"). No meeting-booking language.
-16. OPENERS: do NOT start with "I saw that", "I noticed your company", "Your focus on". Vary: start with a throwaway context line, a specific industry detail, or a plain "Quick note —". The first substantive sentence must differ across emails.
-17. LENGTH: 90-140 words total. Bulk-email content filters flag long, promotional, template-like messages. Short and specific passes more often.`;
+RULES:
+- One specific reason for writing, based on the recipient's business. Plain, credible language.
+- No buzzwords, no "AI-powered", no value-claim stacking, no repeated product name.
+- Open naturally (not "I saw that/I noticed"). No generic greetings.
+- CTA: one genuine question, NEVER "schedule a call" or "would you be open to a conversation".
+- 90-140 words. Format: salutation / short paragraphs / closing + name + title + email.
+- No fabricated facts, no markdown, no headings or bullet lists.
+- Generate TWO versions: ${langName} (primary) and English. Same structure, both complete.
+- Embed at most 2 images using [[IMG:N]] on its own line if genuinely relevant, else none.
+
+Return JSON: {subject_local, body_local, subject_en, body_en, main_relevance_point}`;
 
     const companyInfo = this.buildCompanyInfo(company);
     const projectInfo = this.buildProjectInfo(projectContext);
