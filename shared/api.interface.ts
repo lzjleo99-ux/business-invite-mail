@@ -147,6 +147,10 @@ export interface Project {
   sortOrder: number;
   companyCount: number;
   generatedCount: number;
+  /** 导入但还没生成邮件的公司数 */
+  pendingCount?: number;
+  /** 最近 24 小时导入的公司数（机器人推送可见性） */
+  recentImportCount?: number;
   materials: ProjectMaterial[];
   createdAt: string;
   updatedAt: string;

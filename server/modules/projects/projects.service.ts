@@ -37,6 +37,10 @@ interface ProjectStatsRow {
   projectId: string;
   companyCount: number;
   generatedCount: number;
+  /** status=pending（导入但还没生成邮件） */
+  pendingCount: number;
+  /** 最近 24 小时导入的公司数（机器人推送可见性） */
+  recentImportCount: number;
 }
 
 @Injectable()
@@ -171,6 +175,8 @@ export class ProjectsService {
         projectId: restaurants.projectId,
         companyCount: count(),
         generatedCount: sql<number>`count(*) filter (where ${restaurants.status} = 'generated')`,
+        pendingCount: sql<number>`count(*) filter (where ${restaurants.status} = 'pending')`,
+        recentImportCount: sql<number>`count(*) filter (where ${restaurants.createdAt} > now() - interval '24 hours')`,
       })
       .from(restaurants)
       .where(
@@ -186,19 +192,21 @@ export class ProjectsService {
       )
       .groupBy(restaurants.projectId);
 
-    const statsByProject = new Map<string, { companyCount: number; generatedCount: number }>();
+    const statsByProject = new Map<string, { companyCount: number; generatedCount: number; pendingCount: number; recentImportCount: number }>();
     for (const row of statsRows as ProjectStatsRow[]) {
       if (row.projectId) {
         statsByProject.set(row.projectId, {
           companyCount: Number(row.companyCount),
           generatedCount: Number(row.generatedCount),
+          pendingCount: Number(row.pendingCount),
+          recentImportCount: Number(row.recentImportCount),
         });
       }
     }
 
     const result: Project[] = [];
     for (const p of projectRows) {
-      const stats = statsByProject.get(p.id) ?? { companyCount: 0, generatedCount: 0 };
+      const stats = statsByProject.get(p.id) ?? { companyCount: 0, generatedCount: 0, pendingCount: 0, recentImportCount: 0 };
       result.push({
         id: p.id,
         name: p.name,
@@ -208,6 +216,8 @@ export class ProjectsService {
         sortOrder: p.sortOrder,
         companyCount: stats.companyCount,
         generatedCount: stats.generatedCount,
+        pendingCount: stats.pendingCount,
+        recentImportCount: stats.recentImportCount,
         materials: [],
         createdAt: p.createdAt.toISOString(),
         updatedAt: p.updatedAt.toISOString(),

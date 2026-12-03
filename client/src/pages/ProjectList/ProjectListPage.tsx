@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { logger } from '@lark-apaas/client-toolkit/logger';
 import {
+  Bot,
   Plus,
   Trash2,
   Building2,
@@ -345,6 +346,17 @@ const ProjectListPageInner: React.FC = () => {
                     <Mail className="h-3.5 w-3.5 text-slate-400" />
                     {project.generatedCount} {t('封已生成')}
                   </span>
+                  {(project.recentImportCount ?? 0) > 0 && (
+                    <span className="flex items-center gap-1 rounded-full bg-green-50 px-1.5 py-0.5 text-[11px] font-medium text-green-700">
+                      <Bot className="h-3 w-3" />
+                      {t('机器人导入 {n} 家', { n: project.recentImportCount })}
+                    </span>
+                  )}
+                  {(project.pendingCount ?? 0) > 0 && (
+                    <span className="text-[11px] text-amber-600">
+                      {t('{n} 家待生成', { n: project.pendingCount })}
+                    </span>
+                  )}
                 </div>
                 <div className="w-full text-right text-xs text-slate-400">
                   {t('创建于 {date}', { date: formatDate(project.createdAt) })}
