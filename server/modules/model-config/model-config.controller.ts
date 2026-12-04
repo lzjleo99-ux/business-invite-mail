@@ -101,9 +101,9 @@ export class ModelConfigController {
   @UseGuards(JwtAuthGuard, AdminGuard)
   async debugLength(
     @CurrentUser() user: JwtPayload,
-    @Body() dto: { chars?: number; jsonMode?: boolean; messages?: Array<{role: string; content: string}>; temperature?: number },
+    @Body() dto: { chars?: number; jsonMode?: boolean; messages?: Array<{role: string; content: string}>; temperature?: number; modelName?: string },
   ): Promise<unknown> {
-    return this.modelConfigService.debugPromptLength(user.userId, dto.chars ?? 100, dto.jsonMode ?? false, dto.messages, dto.temperature);
+    return this.modelConfigService.debugPromptLength(user.userId, dto.chars ?? 100, dto.jsonMode ?? false, dto.messages, dto.temperature, dto.modelName);
   }
 
   @Post('test')
